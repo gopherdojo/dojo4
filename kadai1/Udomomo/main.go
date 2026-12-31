@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Udomomo/dojo4/kadai1/Udomomo/convimg"
+	"github.com/gopherdojo/dojo4/kadai1/Udomomo/convimg"
 )
 
 func main() {
 
-	var suffix = []string{"jpg", "jpeg", "png", "gif"}
+	SUFFIX := []string{"jpg", "jpeg", "png", "gif"}
+	SEPARATOR := "."
 
 	var (
 		f string
@@ -24,12 +25,15 @@ func main() {
 
 	path := flag.Arg(0)
 
-	if contains(suffix, f) == false || contains(suffix, t) == false {
-		fmt.Printf("Invalid suffix: %s, %s", f, t)
+	if contains(SUFFIX, f) == false || contains(SUFFIX, t) == false {
+		fmt.Printf("Invalid suffix: %s, %s\n", f, t)
 		os.Exit(1)
 	}
 
-	convimg.SearchFile(path, "."+f, "."+t)
+	processedPaths := convimg.SearchFile(path, SEPARATOR+f, SEPARATOR+t)
+	for _, p := range processedPaths {
+		println(p)
+	}
 }
 
 func contains(su []string, fl string) bool {

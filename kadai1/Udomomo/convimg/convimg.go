@@ -1,6 +1,7 @@
 package convimg
 
 import (
+	"fmt"
 	"image"
 	"io/ioutil"
 	"log"
@@ -8,8 +9,34 @@ import (
 	"path/filepath"
 )
 
-//SearchFile : rootDirにあるファイルの一覧を探索。ディレクトリがあれば再帰処理する。
-func SearchFile(rootDir, from, to string) {
+//SearchFile : searchFile関数が出力する変換後のパスを貯めておき、返り値として返す。
+func SearchFile(rootDir, from, to string) []string {
+	processingPaths := make([]string, 0)
+	processingPaths = searchFile(rootDir, from, to, processingPaths)
+
+	processedPaths := make([]string, 0)
+	for _, p := range processingPaths {
+		e := filepath.Ext(p)
+		np := p[:len(p)-len(e)] + to
+
+		pp, err := convFile(p, np, to)
+		if err != nil {
+			log.Fatal(err)
+		}
+		processedPaths = append(processedPaths, pp)
+		os.Remove(p)
+	}
+
+	//os.Remove後の結果はユニットテストしづらいので、ここで簡易的に確認する
+	if len(processingPaths) != len(processedPaths) {
+		log.Fatal("len of conv results is wrong")
+	}
+	return processedPaths
+}
+
+//searchFile : rootDirにあるファイルの一覧を探索。ディレクトリがあれば再帰処理する。
+func searchFile(rootDir, from, to string, processingPaths []string) []string {
+
 	files, err := ioutil.ReadDir(rootDir)
 	if err != nil {
 		log.Fatal(err)
@@ -18,82 +45,79 @@ func SearchFile(rootDir, from, to string) {
 	for _, file := range files {
 		path := filepath.Join(rootDir, file.Name())
 		if file.IsDir() {
-			SearchFile(path, from, to)
+			processingPaths = searchFile(path, from, to, processingPaths)
 			continue
 		}
 
-		willChange, newPath := generateNewExt(path, from, to)
-		if willChange == false {
+		willConv := validateIfConvNeeded(path, from, to)
+		if willConv == false {
 			continue
 		}
 
-		println(convFile(path, newPath))
-
+		processingPaths = append(processingPaths, path)
 	}
+	return processingPaths
 }
 
 //generateNewExt : 変換が必要な場合、変換後のパスを生成して返す
-func generateNewExt(path, from, to string) (willConv bool, newPath string) {
+func validateIfConvNeeded(path, from, to string) bool {
 	ext := filepath.Ext(path)
 
 	//変換したい拡張子でなければ何もしない
 	if ext != from {
-		return false, path
+		return false
 	}
 
 	//変換する必要がなければ何もしない
 	if from == to {
-		return false, path
+		return false
 	}
 
-	return true, path[:len(path)-len(ext)] + to
+	return true
 }
 
 //convFile : 変換を実行する
-func convFile(path, newPath string) string {
+func convFile(path, newPath, toExt string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		print("open failed")
-		log.Fatal(err)
+		return newPath, fmt.Errorf("Original file open failed. Path: %s", path)
 	}
 	defer file.Close()
 
-	decoded, format, err := image.Decode(file)
+	decoded, _, err := image.Decode(file)
 	if err != nil {
+		return newPath, fmt.Errorf("Original file decode failed. Path: %s", path)
 	}
 
 	out, err := os.Create(newPath)
 	if err != nil {
-		print("create failed")
-		log.Fatal(err)
+		return newPath, fmt.Errorf("New empty file creation failed. Path: %s", newPath)
 	}
 	defer out.Close()
 
 	var c Converter
-	switch format {
-	case "jpeg", "jpg":
+	switch toExt {
+	case ".jpeg", ".jpg":
 		{
 			c = &jpgConverter{out, decoded}
 		}
-	case "png":
+	case ".png":
 		{
 			c = &pngConverter{out, decoded}
 		}
-	case "gif":
+	case ".gif":
 		{
 			c = &gifConverter{out, decoded}
 		}
 	default:
 		{
-			log.Fatal("Can't generate converter: illegal format")
+			return newPath, fmt.Errorf("Can't convert to illegal format: %s", toExt)
 		}
 	}
 
 	if err := c.convimg(); err != nil {
-		print("encode failed")
-		log.Fatal(err)
+		return newPath, fmt.Errorf("Encode failed from %s to %s", path, newPath)
 	}
 
-	os.Remove(path)
-	return newPath
+	return newPath, nil
 }
